@@ -109,6 +109,7 @@ react-python-boilerplate/
 ├── .env.example                 # Documented environment variables (copy to .env)
 ├── SPEC.md                      # Specification: every decision and its reasoning
 ├── tasks/                       # Implementation plan and task log
+├── .nvmrc                       # Node version for nvm (`nvm use`)
 ├── .editorconfig
 └── .gitignore
 ```
@@ -148,7 +149,7 @@ The browser talks only to the frontend origin. The dev server proxies `/api` req
 
 The lockfiles (`backend/uv.lock` and `frontend/package-lock.json`) are committed. The Docker builds and CI install from them with `uv sync --frozen` and `npm ci`.
 
-Stop the stack with `make dev-down`. Named volumes keep the database data between runs. To wipe the database, run `docker compose -f compose.yml -f compose.dev.yml down -v`.
+Stop the stack with `make dev-down`. Named volumes keep the database data between runs. The backend `.venv` and frontend `node_modules` also live in named volumes; each container re-syncs them against `uv.lock` / `package-lock.json` on start, so new dependencies are picked up by a restart, without `down -v`. To wipe the database, run `docker compose -f compose.yml -f compose.dev.yml down -v`.
 
 ---
 
@@ -171,20 +172,20 @@ npm install
 BACKEND_URL=http://localhost:8000 npm run dev
 ```
 
-The `make backend-local` and `make frontend-local` targets run the same commands. For the backend to reach the database on the host, the default `DATABASE_URL` (`postgresql+psycopg://app:app@localhost:5432/app`) already matches the `db` service.
+The `make backend-local` and `make frontend-local` targets run the same commands. The backend reads the root `.env` (resolved from `app/config.py`, not from the working directory) and builds `DATABASE_URL` from `POSTGRES_*` with host `localhost`, so it uses the same credentials as the `db` container without extra setup.
 
 ---
 
 ## Configuration
 
-Configuration comes from environment variables. The backend reads them through `app/config.py`, and Docker Compose reads the root `.env` file for interpolation.
+Configuration comes from environment variables and the root `.env` file. The backend reads both through `app/config.py` (real environment variables win), and Docker Compose reads `.env` for interpolation.
 
 | Variable | Default | Used by | Description |
 |---|---|---|---|
 | `POSTGRES_USER` | `app` | Compose, backend | Database user |
 | `POSTGRES_PASSWORD` | `app` | Compose, backend | Database password. **Must be changed for production.** Production Compose refuses to start without it. |
 | `POSTGRES_DB` | `app` | Compose, backend | Database name |
-| `DATABASE_URL` | `postgresql+psycopg://app:app@localhost:5432/app` | Backend | SQLAlchemy connection URL. Compose builds it from the `POSTGRES_*` variables for the backend container. |
+| `DATABASE_URL` | Built from `POSTGRES_*` and `POSTGRES_HOST`/`POSTGRES_PORT` (`localhost:5432`) | Backend | SQLAlchemy connection URL. Set it to override the built value. Compose sets it explicitly for the backend container (host `db`). |
 | `APP_ENV` | `development` | Backend | `development` or `production`. In production, API docs are disabled. |
 | `CORS_ORIGINS` | `["http://localhost:3000"]` | Backend | JSON list of allowed origins. Only needed when the frontend is served from a different origin. Same-origin deployments can leave it as is. |
 | `BACKEND_URL` | `http://localhost:8000` (`http://backend:8000` in Compose) | Frontend server (dev and **prod**) | Where the dev proxy sends `/api`, and where SSR loaders call FastAPI. Server-only: it is never included in the browser bundle. |
@@ -709,7 +710,7 @@ Add a `redis` service to `compose.yml`, a `REDIS_URL` setting, and a client libr
 
 | Symptom | Likely cause and fix |
 |---|---|
-| `npm ci` fails, or `node -v` shows an older version | Node 26 is required. With nvm, run `nvm install 26 && nvm alias default 26` and open a new terminal. |
+| `npm ci` fails, or `node -v` shows an older version | Node 26 is required. With nvm, run `nvm install` then `nvm use` in the repo root (reads `.nvmrc`). |
 | `/api/ready` returns 503 | The database is not reachable, or its volume was created with a different `POSTGRES_PASSWORD` (Postgres keeps the password from the volume's first start). Check `docker compose ps` and the backend logs. Confirm `DATABASE_URL` matches `POSTGRES_*`. Dev and prod use separate volumes, but each one keeps its first password. |
 | The page shows "unreachable" for the backend | SSR couldn't reach FastAPI at `BACKEND_URL`. Check the backend logs (`make dev-logs`), and confirm `BACKEND_URL` is set for the frontend container. |
 | `/api/...` on port 3000 returns the app's "Not Found" page in dev | The dev proxy isn't active. It's configured as Nitro's `devProxy` with the key `'/api/**'` in `vite.config.ts`. Vite's own `server.proxy` doesn't work here, because Nitro handles requests first. |

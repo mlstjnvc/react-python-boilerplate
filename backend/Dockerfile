@@ -16,7 +16,9 @@ RUN uv sync --frozen --no-install-project
 ENV PATH="/app/.venv/bin:$PATH"
 COPY . .
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+# .venv lives in a named volume that outlives image rebuilds, so re-sync it on every start: this is
+# a no-op when uv.lock is unchanged and picks up new dependencies without `docker compose down -v`.
+CMD ["sh", "-c", "uv sync --frozen --no-install-project && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
 
 # ---------- production dependencies (no dev group) ----------
 FROM base AS deps
