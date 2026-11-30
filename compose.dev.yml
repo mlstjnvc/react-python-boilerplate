@@ -1,0 +1,48 @@
+# Local development: source code is bind-mounted and both servers hot-reload.
+services:
+  backend:
+    build:
+      context: ./backend
+      target: dev
+    # Own tag, so the dev image never collides with the prod image (compose.prod.yml tags :latest).
+    image: react-python-boilerplate-backend:dev
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-app}@db:5432/${POSTGRES_DB:-app}
+    volumes:
+      - ./backend:/app
+      - backend-venv:/app/.venv
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      target: dev
+    # Own tag, so the dev image never collides with the prod image (compose.prod.yml tags :latest).
+    image: react-python-boilerplate-frontend:dev
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+    environment:
+      # Used by the dev /api proxy and by server-side rendering.
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  db:
+    ports:
+      # Exposed to the host for GUI clients (DataGrip, TablePlus, ...). Dev only.
+      - "5432:5432"
+
+volumes:
+  backend-venv:
+  frontend-node-modules:

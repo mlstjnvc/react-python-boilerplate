@@ -1,0 +1,62 @@
+# Production-like stack: built images, no source mounts, a reverse proxy in front.
+# Requires POSTGRES_PASSWORD and DOMAIN in .env (see .env.example).
+
+# A separate project name gives production its own containers, network, and volumes (prefixed
+# "react-python-boilerplate-prod_"), so it never reuses the dev database volume, whose password
+# was set by the dev stack. In a multi-file setup the last file's `name` wins.
+name: react-python-boilerplate-prod
+services:
+  backend:
+    build:
+      context: ./backend
+      target: prod
+    image: react-python-boilerplate-backend:latest
+    env_file: .env
+    environment:
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-app}
+    expose:
+      - "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      target: prod
+    image: react-python-boilerplate-frontend:latest
+    environment:
+      # The SSR server calls FastAPI directly on the internal network.
+      BACKEND_URL: http://backend:8000
+    expose:
+      - "3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - backend
+      - frontend
+    restart: unless-stopped
+
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:

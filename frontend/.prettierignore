@@ -1,0 +1,7 @@
+dist
+.output
+.tanstack
+coverage
+node_modules
+package-lock.json
+src/routeTree.gen.ts
